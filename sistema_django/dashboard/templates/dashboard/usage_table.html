@@ -1,0 +1,17 @@
+<div class="scroll"><table>
+  <thead><tr>
+    {% if by_topic %}<th scope="col">Сфера / тема</th><th scope="col">Модель</th>{% else %}<th scope="col">Дата</th>{% endif %}
+    <th scope="col">Вызовы</th><th scope="col">Входные</th><th scope="col">В кэше</th><th scope="col">Выходные</th><th scope="col">Источник</th>
+  </tr></thead>
+  <tbody>
+  {% for row in rows %}
+  <tr>
+    {% if by_topic %}<td>{{ row.sphere__title|default:"—" }} / {{ row.topic__title|default:"—" }}</td>
+      <td>{{ row.model }}<br><small>{{ row.agent_label }}</small></td>
+    {% else %}<td>{{ row.day|date:"d.m.Y" }}</td>{% endif %}
+    <td>{{ row.calls }}</td><td>{{ row.input }}</td><td>{{ row.cached }}</td><td>{{ row.output }}</td>
+    <td>{% if row.source == "reported" %}От Codex{% else %}Оценка{% endif %}</td>
+  </tr>
+  {% empty %}<tr><td colspan="{% if by_topic %}7{% else %}6{% endif %}">За этот период вызовов нет.</td></tr>{% endfor %}
+  </tbody>
+</table></div>

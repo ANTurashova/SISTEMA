@@ -1,0 +1,48 @@
+# Пример настроек SISTEMA. Скопируйте в <SISTEMA_DATA_DIR>/settings.yaml и заполните.
+# Сферы, агенты и темы здесь не описываются — они появляются из Telegram.
+
+owner:
+  telegram_user_ids: [123456789]   # числовые Telegram ID владельцев: бот отвечает только им
+  timezone: Europe/Moscow
+
+codex:
+  binary: null                     # путь к codex; null — найти автоматически
+  max_concurrency: 2               # сколько ответов готовится одновременно
+  timeout_sec: 900                 # предел ответа, с; с инструментами — вдвое больше
+  model: gpt-6.1-terra
+  reasoning_effort: medium
+  deep_reasoning_effort: medium    # режим «подумай как следует»
+  web_search: all                  # all | manager | none
+  files_write: true                # модель меняет файлы своей папки и общих папок
+  network: true                    # интернет для команд модели
+  light:                           # облегчённый режим для коротких сообщений менеджеру
+    model: gpt-6.1-terra
+    reasoning_effort: medium
+    max_chars: 300
+
+models:
+  # Модели для выбора в теме (/model).
+  #   id       — что хранится в теме (латиница, цифры, - . _)
+  #   provider — codex (ChatGPT) или claude
+  #   model    — точное имя модели; label — подпись кнопки
+  #   free     — модель бесплатного ChatGPT: в /model не показывается, предлагается,
+  #              когда подписка закончилась
+  list:
+    - {id: gpt-sol,       provider: codex,  model: gpt-6.2-sol,       label: GPT-6.2 Sol}
+    - {id: gpt-terra,     provider: codex,  model: gpt-6.1-terra,     label: GPT-6.1 Terra}
+    - {id: claude-opus,   provider: claude, model: claude-opus-5-5,   label: Claude Opus 5.5}
+    - {id: claude-sonnet, provider: claude, model: claude-sonnet-5-5, label: Claude Sonnet 5.5}
+    - {id: gpt-free,      provider: codex,  model: gpt-5.6-terra,     label: GPT-5.6 Terra (бесплатная), free: true}
+  default: ""                      # id модели по умолчанию; пусто — codex.model
+  default_effort: medium           # low | medium | high
+
+compact:
+  trigger_tokens: 10000            # после скольких токенов истории разговор сжимается
+
+integrations:
+  url: http://integrations:8780
+  calendar:
+    topic: manager/kalendar        # тема с доступом к Google Календарю: «сфера/тема»
+  tracker:
+    enabled: false
+    topic: rabota/treker           # тема с доступом к Яндекс Трекеру: «сфера/тема»

@@ -1,0 +1,19 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Модели{% endblock %}
+{% block content %}
+<h1>Модели</h1>
+<p class="muted">Настройки модели и вход в Codex на компьютере с ботом.</p>
+<section class="panel">
+  <h2>Codex CLI</h2>
+  <p><span class="badge {{ state }}">{{ status }}</span> {% if version %}{{ version }}{% endif %}</p>
+  {% if codex %}
+  <p>Все агенты: <code>{{ codex.model }}</code> · <code>{{ codex.reasoning_effort }}</code></p>
+  <p>Короткие сообщения и сжатие: <code>{{ codex.light.model }}</code> · <code>{{ codex.light.reasoning_effort }}</code></p>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Если нужно войти заново</h2>
+  <p>На компьютере с ботом, в папке <code>SISTEMA</code>, выполни <code>scripts/codex_login.sh</code>. Он покажет ссылку и код: открой ссылку (можно с телефона), войди в ChatGPT и введи код. Вход хранится в <code>sistema_data/codex/</code>.</p>
+  <p>Обнови эту страницу после входа. Пароль ChatGPT и токены на сайт вводить не нужно.</p>
+</section>
+{% endblock %}

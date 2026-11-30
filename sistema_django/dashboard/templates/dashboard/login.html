@@ -1,0 +1,13 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Вход{% endblock %}
+{% block content %}
+<section class="panel login">
+  <h1>Вход в SISTEMA</h1>
+  <p class="muted">Локальный кабинет SISTEMA.</p>
+  <form method="post">{% csrf_token %}
+    {{ form.as_p }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button>Войти</button>
+  </form>
+</section>
+{% endblock %}

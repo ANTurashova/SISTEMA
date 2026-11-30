@@ -1,0 +1,25 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Сферы и агенты{% endblock %}
+{% block content %}
+<h1>Сферы и агенты</h1>
+<p class="muted">Гиперчаты и их агенты: каждая тема — агент со своей папкой в памяти.</p>
+{% for sphere in spheres %}
+<section class="panel">
+  <h2>{{ sphere.title }} <span class="badge">{{ sphere.get_kind_display }}</span></h2>
+  {% if sphere.orphans %}
+  <p>Папки агентов без темы: {{ sphere.orphans|join:", " }}</p>
+  {% endif %}
+  <div class="scroll"><table>
+    <thead><tr><th scope="col">Тема</th><th scope="col">Папка агента</th></tr></thead>
+    <tbody>
+    {% for topic in sphere.topics.all %}
+    <tr>
+      <td>{% if topic.telegram_url %}<a href="{{ topic.telegram_url }}">{{ topic.title }}</a>{% else %}{{ topic.title }}{% endif %}</td>
+      <td>{{ topic.slug|default:"—" }}</td>
+    </tr>
+    {% empty %}<tr><td colspan="2">Тем пока нет.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% empty %}<p class="panel">Подключённых гиперчатов пока нет.</p>{% endfor %}
+{% endblock %}

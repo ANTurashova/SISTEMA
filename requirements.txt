@@ -1,0 +1,17 @@
+django>=5.1,<6
+psycopg[binary]>=3.2
+aiogram>=3.13,<4
+pydantic>=2.8
+pyyaml>=6
+python-dotenv>=1
+mistune>=3.1,<4
+waitress>=3.0.2,<4
+whitenoise>=6.9,<7
+google-auth>=2.30,<3   # Google Календарь (контейнер integrations)
+requests>=2.32,<3
+pillow>=11              # листы превью премиум-смайлов (bot/emoji/describe.py); агентам тоже доступен
+
+# тесты
+pytest
+pytest-django
+pytest-asyncio

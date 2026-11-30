@@ -1,0 +1,17 @@
+<div class="scroll"><table>
+  <thead><tr><th scope="col">Когда</th><th scope="col">Сфера / тема</th><th scope="col">Запуск</th>
+    <th scope="col">Состояние</th><th scope="col">Модель</th><th scope="col">Время, мс</th></tr></thead>
+  <tbody>
+  {% for run in rows %}
+  <tr>
+    <td>{{ run.created_at|date:"d.m.Y H:i" }}</td>
+    <td>{{ run.topic.sphere.title }} / {{ run.topic.title }}</td>
+    <td>#{{ run.pk }} · {{ run.get_kind_display }}</td>
+    <td><span class="badge {{ run.status }}">{{ run.get_status_display }}</span>
+        {% if run.error_kind %}<br><small>{{ run.error_kind }}</small>{% endif %}</td>
+    <td>{{ run.model|default:"—" }}{% if run.reasoning_effort %}<br><small>{{ run.reasoning_effort }}</small>{% endif %}</td>
+    <td>{{ run.duration_ms|default_if_none:"—" }}</td>
+  </tr>
+  {% empty %}<tr><td colspan="6">Запусков нет.</td></tr>{% endfor %}
+  </tbody>
+</table></div>

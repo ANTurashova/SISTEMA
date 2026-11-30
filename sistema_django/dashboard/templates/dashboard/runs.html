@@ -1,0 +1,24 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Запуски{% endblock %}
+{% block content %}
+<h1>Запуски</h1>
+<p class="muted">Ответы, сжатия разговоров и ошибки. Тексты переписки здесь не показываются.</p>
+<form class="tools" method="get">
+  <label for="status">Состояние</label>
+  <select id="status" name="status">
+    <option value="">Все</option>
+    {% for key, label in statuses %}<option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button>Показать</button>
+</form>
+<section class="panel">
+  {% include "dashboard/run_table.html" with rows=page %}
+  {% if page.has_other_pages %}
+  <div class="tools" aria-label="Страницы">
+    {% if page.has_previous %}<a href="?status={{ status|urlencode }}&amp;page={{ page.previous_page_number }}">← Назад</a>{% endif %}
+    <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a href="?status={{ status|urlencode }}&amp;page={{ page.next_page_number }}">Дальше →</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

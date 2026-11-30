@@ -1,0 +1,22 @@
+{% extends "dashboard/base.html" %}
+{% block content %}
+<h1>Обзор</h1>
+<p class="muted">Состояние бота и расход за сегодня.</p>
+<div class="grid">
+  <div class="metric"><span class="number">{{ sphere_count }}</span>Гиперчаты</div>
+  <div class="metric"><span class="number">{{ topic_count }}</span>Подключённые темы</div>
+  <div class="metric"><span class="number">{{ active_count }}</span>Активные запуски</div>
+  <div class="metric"><span class="number">{{ totals.calls }}</span>Вызовы модели</div>
+</div>
+<section class="panel">
+  <h2>Сегодня</h2>
+  <p>Токены: {{ totals.input }} входных · {{ totals.output }} выходных.
+  {% if totals.estimates %}<small>Из них {{ totals.estimates }} вызовов с оценкой расхода.</small>{% endif %}</p>
+  <p><span class="badge {{ codex_state }}">{{ codex_status }}</span> · <a href="{% url 'dashboard:models' %}">Модели</a></p>
+</section>
+<section class="panel">
+  <h2>Последние запуски</h2>
+  {% include "dashboard/run_table.html" with rows=recent_runs %}
+  <p><a href="{% url 'dashboard:runs' %}">Все запуски →</a></p>
+</section>
+{% endblock %}

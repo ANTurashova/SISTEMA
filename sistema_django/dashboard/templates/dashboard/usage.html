@@ -1,0 +1,15 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Расход{% endblock %}
+{% block content %}
+<h1>Расход</h1>
+<p class="muted">Токены и вызовы за {{ days }} дней ({{ zone }}). Кэшированные токены уже входят во входные; остаток лимита Plus в выводе Codex не доступен.</p>
+<div class="tools"><a href="?days=7">7 дней</a> · <a href="?days=30">30 дней</a></div>
+<section class="panel">
+  <h2>По дням</h2>
+  {% include "dashboard/usage_table.html" with rows=daily %}
+</section>
+<section class="panel">
+  <h2>По сферам и темам</h2>
+  {% include "dashboard/usage_table.html" with rows=by_agent by_topic=True %}
+</section>
+{% endblock %}

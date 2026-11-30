@@ -1,0 +1,110 @@
+# Вся SISTEMA: база, бот и сайт. Запуск из папки SISTEMA:
+#   docker compose up -d --build   — собрать и запустить (после перезагрузки поднимется само)
+#   docker compose stop            — остановить всё, данные не удаляются
+# Переменные SISTEMA_UID / SISTEMA_GID / SISTEMA_DATA_DIR берутся из SISTEMA/.env
+# (секретов там нет). Секреты — в sistema_data/.env,
+# ключи внешних сервисов — в sistema_secrets/ (видит только контейнер integrations).
+
+x-app: &app
+  build: .
+  image: sistema-app
+  init: true
+  user: "${SISTEMA_UID:?нет в SISTEMA/.env}:${SISTEMA_GID:?нет в SISTEMA/.env}"
+  environment:
+    SISTEMA_DATA_DIR: /data            # вся sistema_data проброшена сюда
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    CODEX_HOME: /data/codex            # вход Codex в ChatGPT хранится в sistema_data/codex
+    HOME: /tmp
+    TZ: Europe/Moscow                  # время в логах и в сообщениях Codex/Claude («лимит до 15:45»)
+  volumes:
+    - ${SISTEMA_DATA_DIR:?нет в SISTEMA/.env}:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: always
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: sistema-postgres
+    user: "${SISTEMA_UID:?}:${SISTEMA_GID:?}"   # файлы базы принадлежат пользователю, от которого запущен compose
+    env_file: ${SISTEMA_DATA_DIR}/.env          # отсюда берётся POSTGRES_PASSWORD
+    environment:
+      POSTGRES_DB: sistema
+      POSTGRES_USER: sistema
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ${SISTEMA_DATA_DIR}/postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"   # только локально (нужно для тестов с компьютера)
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sistema", "-d", "sistema"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: always
+
+  bot:
+    <<: *app
+    container_name: sistema-bot
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec python manage.py runbot"]
+    stop_grace_period: 30s
+    env_file:
+      - ${SISTEMA_SECRETS_DIR:?нет в SISTEMA/.env}/token.env   # только INTEGRATIONS_TOKEN
+    environment:
+      SISTEMA_DATA_DIR: /data
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      CODEX_HOME: /data/codex
+      CLAUDE_CONFIG_DIR: /data/claude                 # вход Claude Code в claude.ai (scripts/claude_login.sh)
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt   # Claude Code доверяет сертификатам компьютера
+      HOME: /tmp
+      TZ: Europe/Moscow
+      SISTEMA_SHARED_DIRS: ${SANDBOX_DIR:?укажи SANDBOX_DIR в SISTEMA/.env}   # общая папка для всех агентов
+    volumes:
+      - ${SISTEMA_DATA_DIR}:/data
+      - ${SANDBOX_DIR}:${SANDBOX_DIR}   # тот же путь, что на компьютере
+      # Доверенные сертификаты компьютера (в т.ч. корпоративный файрвол) — чтобы у модели работал интернет.
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    # Нужно, чтобы Codex мог построить свою «коробку» (bwrap) внутри контейнера:
+    # модель пишет только в свою папку и в sandbox, остальное — только чтение.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+
+  # Ключи Google Календаря и Яндекс Трекера — только здесь, в sistema_secrets, а не в /data бота:
+  # модели работают в контейнере бота и не могут их прочитать. Бот ходит сюда по INTEGRATIONS_TOKEN.
+  integrations:
+    build: .
+    image: sistema-app
+    container_name: sistema-integrations
+    init: true
+    user: "${SISTEMA_UID:?}:${SISTEMA_GID:?}"
+    command: ["python", "-m", "gcal_service.server"]
+    env_file:
+      - ${SISTEMA_SECRETS_DIR:?нет в SISTEMA/.env}/token.env
+      - ${SISTEMA_SECRETS_DIR}/integrations.env
+    environment:
+      GOOGLE_KEY_FILE: /secrets/google-service-account.json
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt   # сертификаты компьютера (корпоративный файрвол)
+      HOME: /tmp
+      TZ: Europe/Moscow
+    volumes:
+      - ${SISTEMA_SECRETS_DIR}:/secrets:ro
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8780/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: always
+
+  site:
+    <<: *app
+    container_name: sistema-site
+    command: ["sh", "-c", "python manage.py collectstatic --noinput -v0 && exec waitress-serve --listen=0.0.0.0:8765 sistema_django.wsgi:application"]
+    ports:
+      - "127.0.0.1:8765:8765"   # сайт открывается только на этом компьютере

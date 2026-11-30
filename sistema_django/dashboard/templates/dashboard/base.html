@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Обзор{% endblock %} · SISTEMA</title>
+  <style>
+    :root { color-scheme: light; --ink:#18242d; --muted:#536371; --line:#dce5e6; --accent:#1a5747; --surface:#fff; --bg:#f3f7f6 }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+    a { color:var(--accent) }
+    header { background:#15362e; color:white }
+    header .wrap { display:flex; align-items:center; gap:1rem 2rem; flex-wrap:wrap; padding-block:.9rem }
+    .brand { color:white; font-weight:750; letter-spacing:.13em; text-decoration:none }
+    nav { display:flex; flex-wrap:wrap; gap:.25rem 1rem; flex:1 }
+    nav a,header button { color:#e0f2eb; text-decoration:none }
+    nav a:hover,nav a[aria-current=page] { text-decoration:underline; text-underline-offset:.35em }
+    .wrap { max-width:1150px; margin:auto; padding-inline:clamp(1rem,4vw,2rem) }
+    main { padding-block:2rem 3rem }
+    h1,h2 { line-height:1.2 }
+    h1 { margin:0 0 .65rem; font-size:clamp(1.9rem,4vw,2.7rem); letter-spacing:-.035em }
+    h2 { margin:0 0 1rem; font-size:1.25rem }
+    p { margin:.4rem 0 .95rem }
+    .muted,small { color:var(--muted) }
+    .panel,.metric { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:1.15rem }
+    .panel { margin-top:1.2rem }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:.8rem; margin-top:1.2rem }
+    .number { display:block; font-size:1.65rem; font-weight:740; font-variant-numeric:tabular-nums }
+    .scroll { overflow-x:auto }
+    table { width:100%; border-collapse:collapse; text-align:left }
+    th,td { padding:.6rem .7rem; border-bottom:1px solid var(--line); vertical-align:top }
+    th { color:var(--muted); font-size:.83rem; font-weight:650 }
+    td { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+    tbody tr:last-child td { border-bottom:0 }
+    .badge { display:inline-block; border-radius:1rem; padding:.1rem .6rem; background:#e9efef; font-size:.84rem }
+    .ok,.completed { background:#e1f0e4; color:#235737 }
+    .warn,.failed,.interrupted { background:#faebd7; color:#774014 }
+    .tools { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:.75rem 0 }
+    input,select,button { font:inherit }
+    select,input { padding:.4rem .6rem; border:1px solid #a7b9b6; border-radius:6px }
+    button { background:var(--accent); color:white; border:0; border-radius:6px; padding:.45rem .75rem; cursor:pointer }
+    header button { background:transparent; padding:.25rem; text-decoration:underline }
+    code { background:#edf3f2; border-radius:4px; padding:.08rem .28rem; overflow-wrap:anywhere }
+    .login { max-width:25rem; margin:1.25rem auto }
+    .login label { display:block }
+    .login input:not([type=hidden]) { width:100% }
+    .errorlist { color:#a0182a }
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <a class="brand" href="{% url 'dashboard:overview' %}">SISTEMA</a>
+    {% if user.is_authenticated and user.is_superuser %}
+    <nav aria-label="Кабинет">
+      {% with current=request.resolver_match.url_name %}
+      <a href="{% url 'dashboard:overview' %}" {% if current == 'overview' %}aria-current="page"{% endif %}>Обзор</a>
+      <a href="{% url 'dashboard:agents' %}" {% if current == 'agents' %}aria-current="page"{% endif %}>Сферы и агенты</a>
+      <a href="{% url 'dashboard:runs' %}" {% if current == 'runs' %}aria-current="page"{% endif %}>Запуски</a>
+      <a href="{% url 'dashboard:usage' %}" {% if current == 'usage' %}aria-current="page"{% endif %}>Расход</a>
+      <a href="{% url 'dashboard:models' %}" {% if current == 'models' %}aria-current="page"{% endif %}>Модели</a>
+      {% endwith %}
+    </nav>
+    <form method="post" action="{% url 'dashboard:logout' %}">{% csrf_token %}<button>Выйти</button></form>
+    {% endif %}
+  </div></header>
+  <main class="wrap">{% block content %}{% endblock %}</main>
+</body>
+</html>

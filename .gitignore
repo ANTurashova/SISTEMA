@@ -1,0 +1,9 @@
+# Окружение и кэши
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Секреты и данные
+.env
+sistema_data/
