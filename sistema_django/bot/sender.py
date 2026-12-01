@@ -8,7 +8,7 @@ from typing import Awaitable, Callable, Protocol, TypeVar
 from aiogram import Bot
 from aiogram.enums import ChatAction, ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
-from aiogram.types import BufferedInputFile
+from aiogram.types import BufferedInputFile, InputMediaDocument
 
 from core.spheres.models import Topic
 
@@ -16,7 +16,22 @@ from .formatting import cap_emoji, markdown_to_html, plain_emoji
 
 log = logging.getLogger(__name__)
 ATTEMPTS = 3
+ALBUM_MAX_FILES = 10
+ALBUM_MAX_BYTES = 50 * 1024 * 1024
 _THREAD_GONE = ("message thread not found", "topic_deleted", "topic_id_invalid")
+
+
+def album_chunks(files: list[tuple[bytes, str]]) -> list[list[tuple[bytes, str]]]:
+    """Файлы по альбомам Telegram: не больше 10 штук и (с запасом) 50 МБ на один запрос."""
+    albums: list[list[tuple[bytes, str]]] = []
+    size = 0
+    for file in files:
+        if not albums or len(albums[-1]) >= ALBUM_MAX_FILES or size + len(file[0]) > ALBUM_MAX_BYTES:
+            albums.append([])
+            size = 0
+        albums[-1].append(file)
+        size += len(file[0])
+    return albums
 
 
 class TopicGone(Exception):
@@ -28,6 +43,8 @@ class Sender(Protocol):
                    markdown: bool = False, reply_markup=None) -> int: ...
     async def send_file(self, chat_id: int, thread_id: int | None, data: bytes, filename: str, *,
                         caption: str = "") -> int: ...
+    async def send_files(self, chat_id: int, thread_id: int | None, files: list[tuple[bytes, str]], *,
+                         caption: str = "") -> list[int]: ...
     async def edit(self, chat_id: int, message_id: int, text: str) -> None: ...
     async def delete(self, chat_id: int, message_id: int) -> None: ...
     async def typing(self, chat_id: int, thread_id: int | None) -> None: ...
@@ -91,6 +108,32 @@ class TelegramSender:
             disable_content_type_detection=True))
         return msg.message_id
 
+    async def send_files(self, chat_id: int, thread_id: int | None, files: list[tuple[bytes, str]], *,
+                         caption: str = "") -> list[int]:
+        """Несколько файлов — альбомом документов (одно сообщение на до 10 файлов), байт в байт.
+        Подпись — под последним файлом. Если Telegram альбом не принял — по одному."""
+        ids: list[int] = []
+        albums = album_chunks(files)
+        for n, album in enumerate(albums):
+            last_caption = caption if n == len(albums) - 1 else ""
+            if len(album) == 1:
+                data, name = album[0]
+                ids.append(await self.send_file(chat_id, thread_id, data, name, caption=last_caption))
+                continue
+            media = [InputMediaDocument(media=BufferedInputFile(data, name), disable_content_type_detection=True,
+                                        caption=(last_caption[:1024] or None) if i == len(album) - 1 else None)
+                     for i, (data, name) in enumerate(album)]
+            try:
+                msgs = await self._retry(lambda: self.bot.send_media_group(chat_id, media, message_thread_id=thread_id))
+            except TelegramBadRequest as exc:
+                log.warning("Telegram rejected album of files (%s); sending one by one", exc.message)
+                for i, (data, name) in enumerate(album):
+                    ids.append(await self.send_file(chat_id, thread_id, data, name,
+                                                    caption=last_caption if i == len(album) - 1 else ""))
+                continue
+            ids.extend(m.message_id for m in msgs)
+        return ids
+
     async def edit(self, chat_id: int, message_id: int, text: str) -> None:
         await self._retry(lambda: self.bot.edit_message_text(text, chat_id=chat_id, message_id=message_id))
 
@@ -123,6 +166,10 @@ class TopicSender:
     async def send_file(self, topic: Topic, data: bytes, filename: str, caption: str = "") -> int | None:
         return await self._call(topic, self.raw.send_file(topic.sphere.chat_id, topic.telegram_thread, data,
                                                           filename, caption=caption))
+
+    async def send_files(self, topic: Topic, files: list[tuple[bytes, str]], caption: str = "") -> list[int] | None:
+        return await self._call(topic, self.raw.send_files(topic.sphere.chat_id, topic.telegram_thread, files,
+                                                           caption=caption))
 
     async def typing(self, topic: Topic) -> None:
         await self._call(topic, self.raw.typing(topic.sphere.chat_id, topic.telegram_thread))

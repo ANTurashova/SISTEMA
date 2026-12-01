@@ -113,6 +113,24 @@ async def test_agent_asks_neighbour_through_mcp(data_dir, settings_obj, sender):
     await server.stop()
 
 
+async def test_send_file_sends_several_files_in_one_message(data_dir, settings_obj, sender):
+    await hyperchat(-100, "ALPHA")
+    beta = await agent(-100, 10, "BETA")
+    for name in ("part1.docx", "part2.docx", "part3.pdf"):
+        (beta.agent_dir() / name).write_bytes(name.encode())
+    runner = Runner(sender, FakeAdapter([]), settings_obj)
+    run = await TaskRun.objects.acreate(topic=beta)
+    send_file = next(t for t in agent_tools.link_tools(runner, beta, run, 0) if t.name == "send_file")
+
+    await send_file.call({"paths": ["part1.docx", "part2.docx", "part1.docx"], "path": "part3.pdf",
+                          "caption": " Билеты 1–30 "})
+    assert sender.albums == [(["part3.pdf", "part1.docx", "part2.docx"], "Билеты 1–30")]
+    assert [f[1:] for f in sender.files] == [("part3.pdf", b"part3.pdf"), ("part1.docx", b"part1.docx"),
+                                             ("part2.docx", b"part2.docx")]
+    with pytest.raises(ToolError, match="Не больше 10"):
+        await send_file.call({"paths": ["part1.docx"] * 11})
+
+
 async def test_manager_sends_task_to_sphere_agent(data_dir, settings_obj, sender):
     await hyperchat(-1, "Менеджер", Sphere.Kind.MANAGER)
     await hyperchat(-300, "Работа")

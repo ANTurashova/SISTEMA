@@ -1,5 +1,5 @@
 """Инструменты SISTEMA для агентов: список агентов, вопрос агенту (ask), поручение (send),
-отправка файла в тему (send_file); для ответа к ним добавляются Календарь, Яндекс Трекер
+отправка файлов в тему (send_file); для ответа к ним добавляются Календарь, Яндекс Трекер
 (каждый — только своей теме) и смайлы.
 
 Права проверяет бот:
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from bot.integrations.models import PendingAction
 from bot.llm import prompts
-from bot.llm.base import SEND_FILE_DESCRIPTION
+from bot.llm.base import SEND_FILE_DESCRIPTION, SEND_FILE_SCHEMA, SEND_FILES_MAX
 from core.runs.models import TaskRun
 from core.spheres.models import Sphere, Topic
 from sistema_django import paths
@@ -202,22 +202,25 @@ def link_tools(runner: Runner, caller: Topic, run: TaskRun, hop: int) -> list[To
                 "там же появится его ответ.")
 
     async def send_file(args: dict) -> str:
-        path = await asyncio.to_thread(access.sendable_file, caller, args.get("path"),
-                                       [paths.run_inbox(run.id), paths.run_outbox(run.id)])
-        caption = args.get("caption") if isinstance(args.get("caption"), str) else ""
-        runner.step(run, f"📎 отправляю {path.name}")
-        data = await asyncio.to_thread(path.read_bytes)
-        if await runner.telegram.send_file(caller, data, path.name, caption.strip()) is None:
-            raise ToolError("Не получилось отправить файл в Telegram.")
+        """Один файл (path) или несколько (paths) — несколько приходят одним сообщением-альбомом."""
+        run_dirs = [paths.run_inbox(run.id), paths.run_outbox(run.id)]
+        found = [await asyncio.to_thread(access.sendable_file, caller, raw, run_dirs) for raw in _file_args(args)]
+        files = list(dict.fromkeys(found))
+        caption = (args.get("caption") if isinstance(args.get("caption"), str) else "").strip()
+        names = ", ".join(p.name for p in files)
+        runner.step(run, f"📎 отправляю {names}")
+        data = [(await asyncio.to_thread(p.read_bytes), p.name) for p in files]
+        if len(data) == 1:
+            sent = await runner.telegram.send_file(caller, data[0][0], data[0][1], caption)
+        else:
+            sent = await runner.telegram.send_files(caller, data, caption)
+        if sent is None:
+            raise ToolError("Не получилось отправить в Telegram: " + ("файл." if len(data) == 1 else "файлы."))
         runner.sent_files.add(run.id)
-        return f"Файл {path.name} отправлен в тему."
+        return f"Файл {names} отправлен в тему." if len(files) == 1 else f"Файлы отправлены в тему: {names}."
 
     tools = [
-        Tool("send_file", SEND_FILE_DESCRIPTION,
-             {"type": "object", "properties": {
-                 "path": {"type": "string", "description": "путь к файлу"},
-                 "caption": {"type": "string", "description": "подпись к файлу (необязательно)"}},
-              "required": ["path"]}, send_file),
+        Tool("send_file", SEND_FILE_DESCRIPTION, SEND_FILE_SCHEMA, send_file),
         Tool("agents", "Список агентов, к которым можно обратиться: адрес, название и роль.",
              {"type": "object", "properties": {}}, agents),
         Tool("ask", "Спросить другого агента и получить его ответ. Он отвечает по своей памяти и "
@@ -236,6 +239,18 @@ def link_tools(runner: Runner, caller: Topic, run: TaskRun, hop: int) -> list[To
                 "text": {"type": "string", "description": "поручение с нужным контекстом"}},
              "required": ["agent", "text"]}, send))
     return tools
+
+
+def _file_args(args: dict) -> list:
+    """Пути для send_file: path и/или список paths."""
+    raw = args.get("paths")
+    many = raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []
+    given = [*([args["path"]] if args.get("path") else []), *many]
+    if not given:
+        raise ToolError("Не указан путь к файлу: path — для одного файла, paths — для нескольких.")
+    if len(given) > SEND_FILES_MAX:
+        raise ToolError(f"Не больше {SEND_FILES_MAX} файлов за вызов: остальные пришли следующим вызовом.")
+    return given
 
 
 def _text(value) -> str:

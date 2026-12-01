@@ -42,6 +42,7 @@ class FakeSender:
         self.markups: list = []
         self.deleted: list[int] = []
         self.files: list[tuple] = []
+        self.albums: list[tuple[list[str], str]] = []
         self._next = 1000
 
     async def send(self, chat_id, thread_id, text, *, markdown=False, reply_markup=None):
@@ -54,6 +55,10 @@ class FakeSender:
         self._next += 1
         self.files.append((thread_id, filename, data))
         return self._next
+
+    async def send_files(self, chat_id, thread_id, files, *, caption=""):
+        self.albums.append(([name for _, name in files], caption))
+        return [await self.send_file(chat_id, thread_id, data, name) for data, name in files]
 
     async def edit(self, chat_id, message_id, text):
         pass

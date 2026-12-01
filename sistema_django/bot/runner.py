@@ -346,9 +346,12 @@ class Runner:
     async def _send_images(self, topic: Topic, images: list[tuple[str, bytes]]) -> None:
         """Сгенерированные картинки — файлами, без сжатия; на диске их уже нет (адаптер их удалил).
         Имя Codex (exec-<uuid>.png) пользователю ни о чём не говорит — «картинка.png», «картинка-2.png»."""
-        for n, (name, data) in enumerate(images, 1):
-            title = "картинка" if len(images) == 1 else f"картинка-{n}"
-            await self.telegram.send_file(topic, data, title + Path(name).suffix)
+        if len(images) == 1:
+            name, data = images[0]
+            await self.telegram.send_file(topic, data, "картинка" + Path(name).suffix)
+            return
+        await self.telegram.send_files(topic, [(data, f"картинка-{n}{Path(name).suffix}")
+                                               for n, (name, data) in enumerate(images, 1)])
 
     async def _history(self, session: TopicSession) -> list[SessionMessage]:
         """Переписка для запроса. Если сжатие не удаётся, окно всё равно ограничено."""

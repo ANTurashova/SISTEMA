@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "sistema_django"))
 
 from bot.mcp_server import McpServer, Tool
-from bot.llm.base import SEND_FILE_DESCRIPTION, ModelRequest
+from bot.llm.base import SEND_FILE_DESCRIPTION, SEND_FILE_SCHEMA, ModelRequest
 from bot.llm.claude import ClaudeAdapter
 from bot.llm.codex import CodexAdapter, generated_images_dir
 
@@ -54,9 +54,7 @@ async def main() -> int:
         return "Файл note.md отправлен в тему."
 
     tools = [
-        Tool("send_file", SEND_FILE_DESCRIPTION,
-             {"type": "object", "properties": {"path": {"type": "string"}, "caption": {"type": "string"}},
-              "required": ["path"]}, send_file),
+        Tool("send_file", SEND_FILE_DESCRIPTION, SEND_FILE_SCHEMA, send_file),
         Tool("secret_word", "Возвращает секретное слово. Вызывай, когда просят секретное слово.",
              {"type": "object", "properties": {"who": {"type": "string"}}, "required": ["who"]}, secret),
         Tool("slow_word", "Возвращает медленное слово (отвечает около минуты).",
