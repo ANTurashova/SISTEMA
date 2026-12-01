@@ -1,5 +1,9 @@
 """Разово подтянуть в файлы тем вложения, присланные до появления хранилища: python manage.py backfill_files
 
+  --days N             за сколько дней (по умолчанию — срок хранения);
+  --since ГГГГ-ММ-ДД   с начала этого дня (часовой пояс владельца) вместо --days;
+  --topic ID           только эти темы; --exclude-topic ID — кроме этих (оба можно повторять).
+
 Ссылки Telegram на присланные файлы есть в запусках (TaskRun.input_media) — файлы скачиваются
 заново и сохраняются с датой сообщения, как если бы хранилище уже работало. Файлы, которые
 отправляли агенты, не восстановить: они нигде не сохранялись. Можно запускать при работающем боте.
@@ -10,7 +14,7 @@ import asyncio
 import os
 import re
 import tempfile
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -31,8 +35,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser) -> None:
         parser.add_argument("--days", type=int, default=None)
+        parser.add_argument("--since", type=date.fromisoformat, default=None)
+        parser.add_argument("--topic", type=int, action="append", default=[])
+        parser.add_argument("--exclude-topic", type=int, action="append", default=[])
 
-    def handle(self, *args, days=None, **options) -> None:
+    def handle(self, *args, days=None, since=None, topic=(), exclude_topic=(), **options) -> None:
         try:
             settings = load_settings()
         except ConfigError as exc:
@@ -41,16 +48,21 @@ class Command(BaseCommand):
         if not token:
             raise CommandError("Нет TELEGRAM_BOT_TOKEN")
         filestore.configure(settings.files.retention_days, settings.files.max_mb)
-        days = days or settings.files.retention_days
-        asyncio.run(self._run(token, days, ZoneInfo(settings.owner.timezone)))
+        tz = ZoneInfo(settings.owner.timezone)
+        start = (datetime.combine(since, time.min, tzinfo=tz) if since
+                 else timezone.now() - timedelta(days=days or settings.files.retention_days))
+        asyncio.run(self._run(token, start, tz, list(topic), list(exclude_topic)))
 
-    async def _run(self, token: str, days: int, tz: ZoneInfo) -> None:
+    async def _run(self, token: str, since: datetime, tz: ZoneInfo, only: list[int], skip: list[int]) -> None:
         bot = Bot(token)
         media = TelegramMedia(bot)
-        since = timezone.now() - timedelta(days=days)
-        runs = [r async for r in TaskRun.objects.select_related("topic__sphere")
-                .filter(created_at__gte=since, kind=TaskRun.Kind.ANSWER).exclude(input_media=[])
-                .exclude(topic__slug="").order_by("created_at")]
+        runs = TaskRun.objects.select_related("topic__sphere").filter(
+            created_at__gte=since, kind=TaskRun.Kind.ANSWER).exclude(input_media=[]).exclude(topic__slug="")
+        if only:
+            runs = runs.filter(topic_id__in=only)
+        if skip:
+            runs = runs.exclude(topic_id__in=skip)
+        runs = [r async for r in runs.order_by("created_at")]
         saved: dict[int, int] = {}
         failed = 0
         try:
