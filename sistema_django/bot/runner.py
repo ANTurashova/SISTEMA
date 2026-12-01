@@ -103,6 +103,19 @@ class Runner:
             self._failed.pop(topic_id, None)
             await conversation.reset(topic_id)
 
+    async def compact(self, topic: Topic) -> int | None:
+        """/compact: дождаться текущего ответа темы и сжать её переписку в сводку. Сколько
+        сообщений сжато (0 — нечего), None — не получилось или остановили."""
+        gen = self._stop_gen[topic.id]
+        async with self._locks[topic.id], self._sem:
+            if self.stopped(topic.id, gen):
+                return None
+            session = await conversation.active_session(topic.id)
+            try:
+                return await compaction.compact_now(self, topic, session, gen)
+            finally:
+                self.running.pop(topic.id, None)
+
     @asynccontextmanager
     async def paused(self, topic_ids: list[int], *, stop: bool = False):
         """Пока внутри — в этих темах ничего не выполняется: текущие ответы закончились (stop —

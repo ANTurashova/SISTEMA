@@ -1,4 +1,4 @@
-"""Команды в гиперчатах (/help, /stop, /new, /status, /delete, /guest), личка бота и кнопка
+"""Команды в гиперчатах (/help, /stop, /new, /compact, /status, /delete, /guest), личка бота и кнопка
 подтверждения изменений в Календаре."""
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ def router() -> Router:
     r.message.register(on_help, Command("help"), own)
     r.message.register(on_stop, Command("stop"), own)
     r.message.register(on_new, Command("new"), own)
+    r.message.register(on_compact, Command("compact"), own)
     r.message.register(on_status, Command("status"), own)
     r.message.register(on_delete, Command("delete"), own)
     r.callback_query.register(on_delete_confirm, F.data.startswith("del:"))
@@ -76,6 +77,16 @@ async def on_new(message: Message, runner: Runner, groups: MessageGroups) -> Non
     groups.cancel(topic.id)
     await runner.reset(topic.id)
     await message.reply(texts.NEW_CONVERSATION)
+
+
+async def on_compact(message: Message, runner: Runner) -> None:
+    topic = await services.find_topic(message.chat.id, message.message_thread_id)
+    if topic is None:
+        return
+    if runner.is_busy(topic.id) or runner.queue_len(topic.id):
+        await message.reply(texts.COMPACT_WAITING)
+    if await runner.compact(topic) == 0:
+        await message.reply(texts.COMPACT_NOTHING)
 
 
 async def on_status(message: Message, runner: Runner, settings: Settings) -> None:

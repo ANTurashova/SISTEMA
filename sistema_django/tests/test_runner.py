@@ -101,6 +101,26 @@ async def test_long_conversation_is_compacted_into_summary(data_dir, sender):
     assert "Сводка предыдущего разговора:\nКонтекст: обсуждали костюмы." in adapter.requests[-1].prompt
 
 
+async def test_manual_compact_ignores_threshold_and_memory(data_dir, settings_obj, sender):
+    topic = await sphere_topic()
+    summary = ('Контекст: обсуждали костюмы.\n```sistema-memory\n'
+               '[{"file":"agents/general/agent.md","section":"Факты","key":"k","text":"Из сжатия"}]\n```')
+    adapter = FakeAdapter(["Ответ 1.", "Ответ 2.", "Ответ 3.", summary, "Помню."])
+    runner = Runner(sender, adapter, settings_obj)
+    for n in range(1, 4):
+        await runner.run(topic, f"вопрос {n}", [n])
+    agent_md = (topic.agent_dir() / "agent.md").read_text()
+
+    assert await runner.compact(topic) == 2
+    assert sender.texts()[-1] == texts.COMPACT_DONE.format(count=2)
+    history = [m.text async for m in SessionMessage.objects.filter(session__topic=topic)]
+    assert history == ["вопрос 2", "Ответ 2.", "вопрос 3", "Ответ 3."]
+    assert (topic.agent_dir() / "agent.md").read_text() == agent_md and not runner.running
+    assert await runner.compact(topic) == 0
+    await runner.run(topic, "что обсуждали?", [4])
+    assert "Сводка предыдущего разговора:\nКонтекст: обсуждали костюмы." in adapter.requests[-1].prompt
+
+
 async def test_topic_deleted_in_telegram_is_archived(data_dir, settings_obj, sender, monkeypatch):
     """Тему удалили в самом Telegram: бот узнаёт об этом при первой отправке и убирает её, как /delete."""
     general = await sphere_topic()

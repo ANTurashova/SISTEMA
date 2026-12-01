@@ -36,12 +36,28 @@ async def _postpone(session: TopicSession, size: int) -> None:
 
 
 async def maybe_compact(runner: Runner, topic: Topic, session: TopicSession, gen: int) -> None:
+    """После ответа: если переписка выросла за порог, сжать старшую часть."""
     messages = await conversation.window(session)
     if runner.stopped(topic.id, gen) or not _due(runner, session, messages):
         return
     old, _ = conversation.split_for_compact(messages, runner.settings.compact.trigger_tokens // 2)
+    if old:
+        await _compact(runner, topic, session, gen, old, len(messages), manual=False)
+
+
+async def compact_now(runner: Runner, topic: Topic, session: TopicSession, gen: int) -> int | None:
+    """/compact: в сводку уходит всё, кроме последних сообщений (не меньше KEEP_RECENT, начиная с
+    сообщения собеседника). Порог не нужен. Память в файлах при ручном сжатии не меняется.
+    Возвращает, сколько сообщений сжато (0 — нечего), None — не получилось."""
+    messages = await conversation.window(session)
+    old, _ = conversation.split_for_compact(messages, 0)
     if not old:
-        return
+        return 0
+    return await _compact(runner, topic, session, gen, old, len(messages), manual=True)
+
+
+async def _compact(runner: Runner, topic: Topic, session: TopicSession, gen: int, old: list,
+                   size: int, *, manual: bool) -> int | None:
     tz = runner.settings.owner.timezone
     prompt = prompts.build_prompt(topic, "", session.summary, old, [], compact=True, tz=tz)
     run = await TaskRun.objects.acreate(topic=topic, kind=TaskRun.Kind.COMPACT)
@@ -57,17 +73,20 @@ async def maybe_compact(runner: Runner, topic: Topic, session: TopicSession, gen
         if result.error:
             await journal.fail(run, result)
             if result.error.kind != "cancelled":
-                await _postpone(session, len(messages))
+                if not manual:
+                    await _postpone(session, size)
                 await runner.telegram.send(topic, texts.COMPACT_FAILED)
-            return
+            return None
         await conversation.save_summary(session, extracted.text, old)
-        memory_saved = await journal.apply_memory(run, topic, extracted, tz)
+        memory_saved = False if manual else await journal.apply_memory(run, topic, extracted, tz)
         await runner.telegram.send(topic, texts.COMPACT_DONE.format(count=len(old))
                                    + (texts.MEMORY_SUFFIX if memory_saved else ""))
         await journal.finish(run, TaskRun.Status.COMPLETED, duration=result.duration_ms)
+        return len(old)
     except Exception:
         await journal.finish(run, TaskRun.Status.FAILED, "crashed", "ошибка сжатия")
-        await _postpone(session, len(messages))
+        if not manual:
+            await _postpone(session, size)
         raise
     finally:
         await asyncio.to_thread(shutil.rmtree, paths.tmp_dir() / str(run.id), ignore_errors=True)
