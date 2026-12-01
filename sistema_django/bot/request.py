@@ -79,7 +79,8 @@ def build(settings: Settings, topic: Topic, run: TaskRun, mode: Mode, prompt: st
     system = prompts.build_system_prompt(
         topic, compact=compact, write=write, shared_dirs=shared, network=network, tools=list(tools),
         images=image_generation and mode.provider == "codex", calendar_agent=calendar_agent,
-        outbox=outbox, tools_dir=tools_dir, emoji_library=emoji_library)
+        outbox=outbox, tools_dir=tools_dir, emoji_library=emoji_library,
+        time_limit_sec=timeout_sec(settings, run, tools))
     return ModelRequest(
         system_prompt=system,
         prompt=prompt,

@@ -19,8 +19,8 @@ from ..codex import generated_images_dir
 from .context import guest_titles, memory_context, read_text
 from .rules import (BASE_RULES, CALENDAR_ELSEWHERE, CALENDAR_READ_ONLY, CALENDAR_RULES, COMPACT_RULES,
                     EMOJI_RULES, GUEST_RULES, IMAGE_RULES, INBOX_RULES, INSTALL_RULES, MEMORY_RULES,
-                    OUTBOX_RULES, READ_ONLY_RULES, SHARED_GUEST_RULES, TOOLS_RULES, TRACKER_READ_ONLY,
-                    TRACKER_RULES, WRITE_RULES)
+                    OUTBOX_RULES, READ_ONLY_RULES, SHARED_GUEST_RULES, TIME_PARTS_FILES, TIME_PARTS_TEXT,
+                    TIME_RULES, TOOLS_RULES, TRACKER_READ_ONLY, TRACKER_RULES, WRITE_RULES)
 
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 WEEKDAYS_SHORT = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
@@ -75,7 +75,8 @@ def build_system_prompt(topic: Topic, *, compact: bool = False, write: bool = Fa
                         shared_dirs: list[Path] | None = None, network: bool = False,
                         tools: list[str] | None = None, images: bool = False,
                         calendar_agent: str = "", outbox: Path | None = None,
-                        tools_dir: Path | None = None, emoji_library: str = "") -> str:
+                        tools_dir: Path | None = None, emoji_library: str = "", time_limit_sec: int = 0) -> str:
+    """time_limit_sec — предел времени на ответ (агент планирует работу под него); 0 — не говорить."""
     profile = read_text(paths.owner_profile())
     if write:
         shared = "".join(f" и в общей папке {d} (там проекты пользователя)" for d in (shared_dirs or []))
@@ -96,6 +97,9 @@ def build_system_prompt(topic: Topic, *, compact: bool = False, write: bool = Fa
         MEMORY_RULES,
     ]
     tools = tools or []
+    if time_limit_sec and not compact:
+        parts.append(TIME_RULES.format(limit=_duration(time_limit_sec),
+                                       parts=TIME_PARTS_FILES if "send_file" in tools else TIME_PARTS_TEXT))
     if "ask" in tools:
         parts.append(tools_rules(topic, tools))
         if calendar_agent:
@@ -120,6 +124,13 @@ def build_system_prompt(topic: Topic, *, compact: bool = False, write: bool = Fa
     if profile:
         parts.append("Профиль пользователя (owner/profile.md):\n" + profile)
     return "\n\n".join(parts)
+
+
+def _duration(seconds: int) -> str:
+    """Срок после «не больше»: 1 часа, 2 часов, 21 минуты, 14 минут."""
+    minutes = max(1, seconds // 60)
+    n, one, many = (minutes // 60, "часа", "часов") if minutes % 60 == 0 else (minutes, "минуты", "минут")
+    return f"{n} {one if n % 10 == 1 and n % 100 != 11 else many}"
 
 
 def build_intro_prompt(topic: Topic) -> str:

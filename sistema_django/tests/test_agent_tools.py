@@ -116,6 +116,8 @@ async def test_agent_asks_neighbour_through_mcp(data_dir, settings_obj, sender):
     gamma_req = next(r for r in adapter.requests if not r.mcp_url)
     assert not gamma_req.image_generation and gamma_req.workdir == gamma.agent_dir() and '"от агента": "ALPHA / BETA"' in gamma_req.prompt
     assert seen["req"].timeout_sec == 900 and gamma_req.timeout_sec == MCP_TOOL_TIMEOUT_SEC - 60
+    assert "не больше 15 минут" in seen["req"].system_prompt and "сразу присылай через send_file" in seen["req"].system_prompt
+    assert "не больше 14 минут" in gamma_req.system_prompt and "send_file" not in gamma_req.system_prompt
     assert not await SessionMessage.objects.filter(session__topic=gamma).aexists()
     assert seen["other"]["isError"] and "других сфер" in seen["other"]["content"][0]["text"]
     status, _ = await call_tool(seen["req"], "agents", {})
