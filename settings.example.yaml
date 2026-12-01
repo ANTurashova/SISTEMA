@@ -8,7 +8,7 @@ owner:
 codex:
   binary: null                     # путь к codex; null — найти автоматически
   max_concurrency: 2               # сколько ответов готовится одновременно
-  timeout_sec: 900                 # предел ответа, с; с инструментами — вдвое больше
+  timeout_sec: 3600                # предел любого ответа, с (до 3600)
   model: gpt-6.1-terra
   reasoning_effort: medium
   deep_reasoning_effort: medium    # режим «подумай как следует»

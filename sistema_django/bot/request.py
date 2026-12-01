@@ -51,10 +51,10 @@ def web_search_allowed(settings: Settings, topic: Topic) -> bool:
 
 
 def timeout_sec(settings: Settings, run: TaskRun, tools: list[str]) -> int:
-    """Предел на весь запуск (модель при этом может работать без перерыва: читать файлы, искать).
-    С инструментами агент может ждать ответа другого агента — даём ему ещё один срок. Спрошенный
-    агент должен уложиться раньше, чем спросивший перестанет ждать ответ инструмента."""
-    limit = settings.codex.timeout_sec * 2 if tools else settings.codex.timeout_sec
+    """Предел на весь запуск — один для любого ответа, с инструментами и без (модель при этом может
+    работать без перерыва: читать файлы, искать). Спрошенный через ask агент должен уложиться
+    раньше, чем спросивший перестанет ждать ответ инструмента."""
+    limit = settings.codex.timeout_sec
     if run.kind == TaskRun.Kind.ASK:
         limit = min(limit, MCP_TOOL_TIMEOUT_SEC - ASK_MARGIN_SEC)
     return limit

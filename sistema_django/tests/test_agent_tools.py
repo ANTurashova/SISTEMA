@@ -115,7 +115,7 @@ async def test_agent_asks_neighbour_through_mcp(data_dir, settings_obj, sender):
     assert asked.topic_id == gamma.pk and asked.parent_run_id == run.pk and asked.status == "completed"
     gamma_req = next(r for r in adapter.requests if not r.mcp_url)
     assert not gamma_req.image_generation and gamma_req.workdir == gamma.agent_dir() and '"от агента": "ALPHA / BETA"' in gamma_req.prompt
-    assert seen["req"].timeout_sec == 1800 and gamma_req.timeout_sec == MCP_TOOL_TIMEOUT_SEC - 60
+    assert seen["req"].timeout_sec == 900 and gamma_req.timeout_sec == MCP_TOOL_TIMEOUT_SEC - 60
     assert not await SessionMessage.objects.filter(session__topic=gamma).aexists()
     assert seen["other"]["isError"] and "других сфер" in seen["other"]["content"][0]["text"]
     status, _ = await call_tool(seen["req"], "agents", {})
