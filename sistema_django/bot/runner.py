@@ -9,6 +9,7 @@ from collections import defaultdict
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
@@ -23,9 +24,9 @@ from core.spheres.models import Sphere, Topic
 from sistema_django import paths
 from sistema_django.config import Settings
 
-from . import agent_tools, compaction, emoji, journal, keyboards, progress, request, texts
+from . import agent_tools, compaction, emoji, filestore, journal, keyboards, progress, request, texts
 from .formatting import TG_LIMIT, split_message
-from .incoming import Batch, Incoming, Media, Prepared, RecentMedia, prepare
+from .incoming import Batch, Incoming, Media, Prepared, prepare
 from .mcp_server import McpServer, Tool, ToolError
 from .media import Attachment
 from .model_errors import ProviderHealth, error_kind, error_message
@@ -38,6 +39,7 @@ INTRO_WAIT_SEC = 3.0
 MAX_PARALLEL_ASKS = 3
 LOOK_EFFORT = "medium"
 LOOK_TIMEOUT_SEC = 600
+FILES_SWEEP_SEC = 3600
 ASK_ERRORS = {"cancelled": "вопрос остановлен", "timeout": "не успел ответить",
               "rate_limit": "исчерпан лимит модели", "model_limit": "исчерпан лимит модели",
               "auth": "слетел вход в модель", "plan": "модель недоступна аккаунту",
@@ -58,7 +60,8 @@ class Runner:
         self.packs = packs
         self.health = ProviderHealth()
         self.running: dict[int, int] = {}
-        self.sent_files: set[int] = set()
+        self.sent_files: dict[int, list[str]] = {}
+        filestore.configure(settings.files.retention_days, settings.files.max_mb)
         self._sem = asyncio.Semaphore(settings.codex.max_concurrency)
         self.emoji_slots = asyncio.Semaphore(settings.codex.max_concurrency)
         self._locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -66,7 +69,6 @@ class Runner:
         self._waiting: dict[int, int] = defaultdict(int)
         self._pending: dict[int, Batch] = {}
         self._failed: dict[int, list[Incoming]] = {}
-        self._recent_media = RecentMedia()
         self._children: dict[int, set[int]] = defaultdict(set)
         self._step_sinks: dict[int, Callable[[str], None]] = {}
         self._background: set[asyncio.Task] = set()
@@ -98,7 +100,6 @@ class Runner:
         """/new: остановить ответ (старый результат не попадёт в новый разговор) и начать заново."""
         await self.stop(topic_id)
         async with self._locks[topic_id]:
-            self._recent_media.clear(topic_id)
             self._failed.pop(topic_id, None)
             await conversation.reset(topic_id)
 
@@ -118,7 +119,6 @@ class Runner:
         """/delete (и тема, удалённая в Telegram): прервать ответ, дождаться конца запуска и
         убрать тему; папка агента — в архив. Возвращает папку в архиве."""
         async with self.paused([topic.id], stop=True):
-            self._recent_media.clear(topic.id)
             self._failed.pop(topic.id, None)
             return await services.delete_topic(topic)
 
@@ -170,7 +170,7 @@ class Runner:
                         await self._answer(run, topic, batch, gen)
                     finally:
                         self.running.pop(topic.id, None)
-                        self.sent_files.discard(run.id)
+                        self.sent_files.pop(run.id, None)
                         await asyncio.to_thread(shutil.rmtree, paths.tmp_dir() / str(run.id), ignore_errors=True)
         except Exception:
             if run and run.status in (TaskRun.Status.QUEUED, TaskRun.Status.RUNNING):
@@ -259,7 +259,7 @@ class Runner:
             result.error = ModelError("cancelled")
         cancelled = error_kind(result) == "cancelled"
         if result.images and run.id not in self.sent_files and not cancelled:
-            await self._send_images(topic, result.images)
+            await self._send_images(run, topic, result.images)
         if not result.ok:
             if not cancelled and prepared.notices:
                 for chunk in split_message("\n\n".join(prepared.notices)):
@@ -281,10 +281,10 @@ class Runner:
         run.status, run.started_at = TaskRun.Status.RUNNING, timezone.now()
         await journal.save(run, ["status", "started_at"])
         created = await services.ensure_agent(topic)
-        recalled = [] if self.stopped(topic.id, gen) else self._recent_media.recall(topic, batch)
+        await asyncio.to_thread(filestore.cleanup, topic)
         prepared = Prepared() if intro else await prepare(
             batch, paths.run_inbox(run.id), self.media, vision="vision" in self.adapter.capabilities,
-            stopped=lambda: self.stopped(topic.id, gen), recalled=recalled)
+            stopped=lambda: self.stopped(topic.id, gen), keep=self._keeper(topic))
         if self.stopped(topic.id, gen):
             await journal.finish(run, TaskRun.Status.CANCELLED)
             return None
@@ -306,8 +306,7 @@ class Runner:
         session = await conversation.active_session(topic.id)
         prompt = await asyncio.to_thread(
             prompts.build_prompt, topic, intro_text, session.summary, await self._history(session),
-            prepared.inputs, tz=self.settings.owner.timezone, recent_files=prepared.recalled,
-            media_notices=prepared.notices)
+            prepared.inputs, tz=self.settings.owner.timezone, media_notices=prepared.notices)
         tools = None
         if self.tool_server is not None and run.kind == TaskRun.Kind.ANSWER:
             tools = agent_tools.tools_for(self, topic, run, batch)
@@ -339,19 +338,71 @@ class Runner:
         if len(sent) != len(chunks):
             await journal.finish(run, TaskRun.Status.FAILED, "telegram", duration=result.duration_ms)
             return False
-        await conversation.record(session, prepared.history, reply, sent[0])
+        await conversation.record(session, prepared.history, reply + self._sent_note(run), sent[0])
         await journal.finish(run, TaskRun.Status.COMPLETED, duration=result.duration_ms)
         return True
 
-    async def _send_images(self, topic: Topic, images: list[tuple[str, bytes]]) -> None:
+    async def _send_images(self, run: TaskRun, topic: Topic, images: list[tuple[str, bytes]]) -> None:
         """Сгенерированные картинки — файлами, без сжатия; на диске их уже нет (адаптер их удалил).
         Имя Codex (exec-<uuid>.png) пользователю ни о чём не говорит — «картинка.png», «картинка-2.png»."""
-        if len(images) == 1:
-            name, data = images[0]
-            await self.telegram.send_file(topic, data, "картинка" + Path(name).suffix)
-            return
-        await self.telegram.send_files(topic, [(data, f"картинка-{n}{Path(name).suffix}")
-                                               for n, (name, data) in enumerate(images, 1)])
+        files = [(data, ("картинка" if len(images) == 1 else f"картинка-{n}") + Path(name).suffix)
+                 for n, (name, data) in enumerate(images, 1)]
+        if len(files) == 1:
+            sent = await self.telegram.send_file(topic, files[0][0], files[0][1])
+        else:
+            sent = await self.telegram.send_files(topic, files)
+        if sent is not None:
+            await self.sent(run, topic, files)
+
+    async def keep_file(self, topic: Topic, source: Path | bytes, title: str, *, direction: str,
+                        author: str = "", at: float | None = None) -> str | None:
+        """Сохранить файл в файлы темы. Сбой хранения не мешает ответу — только запись в лог."""
+        try:
+            return await asyncio.to_thread(filestore.keep, topic, source, title, direction=direction,
+                                           author=author, at=at)
+        except Exception:
+            log.exception("could not keep file in topic %s", topic.pk)
+            return None
+
+    async def sent(self, run: TaskRun, topic: Topic, files: list[tuple[bytes, str]]) -> list[str]:
+        """Файлы ушли в тему: сохранить их и запомнить для пометки в истории ответа."""
+        names = []
+        for data, name in files:
+            names.append(await self.keep_file(topic, data, name, direction=filestore.OUT) or name)
+        self.sent_files.setdefault(run.id, []).extend(names)
+        return names
+
+    def _sent_note(self, run: TaskRun) -> str:
+        names = self.sent_files.get(run.id)
+        return f"\n\n[Отправлено файлами: {', '.join(names)}]" if names else ""
+
+    def _keeper(self, topic: Topic):
+        tz = ZoneInfo(self.settings.owner.timezone)
+
+        async def keep(path: Path, attachment: Attachment, item: Incoming) -> str | None:
+            title = (attachment.name if not attachment.is_image
+                     else f"фото {item.sent_at.astimezone(tz):%Y-%m-%d %H-%M-%S}{attachment.suffix}")
+            return await self.keep_file(topic, path, title, direction=filestore.IN, author=item.author,
+                                        at=item.sent_at.timestamp())
+        return keep
+
+    async def sweep_files(self) -> None:
+        """Убрать просроченные файлы тем. Тему, где идёт ответ, не трогаем — уберём в следующий раз."""
+        topics = [t async for t in Topic.objects.select_related("sphere").exclude(slug="")]
+        for topic in topics:
+            lock = self._locks[topic.id]
+            if lock.locked():
+                continue
+            async with lock:
+                try:
+                    await asyncio.to_thread(filestore.cleanup, topic)
+                except Exception:
+                    log.exception("files cleanup failed for topic %s", topic.pk)
+
+    async def sweep_files_forever(self) -> None:
+        while True:
+            await self.sweep_files()
+            await asyncio.sleep(FILES_SWEEP_SEC)
 
     async def _history(self, session: TopicSession) -> list[SessionMessage]:
         """Переписка для запроса. Если сжатие не удаётся, окно всё равно ограничено."""

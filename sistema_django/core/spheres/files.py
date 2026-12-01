@@ -2,12 +2,23 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 from datetime import date
 from pathlib import Path
 from string import Template
 
 from sistema_django import paths
+
+FILES_FOLDER = ".files"  # файлы темы за неделю (bot/filestore.py)
+
+
+def drop_topic_files(folder: Path) -> None:
+    """Удалить временные файлы тем (.files) в папке агента или во всех агентах папки сферы."""
+    targets = [folder / FILES_FOLDER] + list(folder.glob(f"agents/*/{FILES_FOLDER}"))
+    for target in targets:
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target, ignore_errors=True)
 
 
 def _template(name: str, **values: str) -> str:

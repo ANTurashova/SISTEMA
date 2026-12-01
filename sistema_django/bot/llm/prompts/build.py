@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from bot import access
+from bot import access, filestore
 from core.runs.conversation import TurnInput
 from core.runs.models import SessionMessage
 from core.spheres.models import Topic
@@ -81,7 +81,8 @@ def build_system_prompt(topic: Topic, *, compact: bool = False, write: bool = Fa
         shared = "".join(f" и в общей папке {d} (там проекты пользователя)" for d in (shared_dirs or []))
         net = (" Командам доступен интернет: можно скачивать файлы и открывать сайты." if network
                else " Интернет для команд закрыт; поиск в интернете работает.")
-        access = WRITE_RULES.format(shared=shared, network=net) + "\n\n" + INBOX_RULES
+        access = (WRITE_RULES.format(shared=shared, network=net) + "\n\n"
+                  + INBOX_RULES.format(days=filestore.days_label(filestore.retention_days())))
         if tools_dir is not None:
             access += "\n\n" + INSTALL_RULES.format(tools=tools_dir)
         if outbox is not None:
@@ -165,7 +166,7 @@ def _message(moment: datetime, tz: str, text: str, *, role: str = "", author: st
 def build_prompt(topic: Topic, intro: str, summary: str, history: list[SessionMessage],
                  inputs: list[TurnInput], *, compact: bool = False,
                  tz: str = "Europe/Moscow", now: datetime | None = None,
-                 recent_files: Sequence[str] = (), media_notices: Sequence[str] = ()) -> str:
+                 media_notices: Sequence[str] = ()) -> str:
     parts = []
     if not compact:
         context = memory_context(topic)
@@ -181,9 +182,11 @@ def build_prompt(topic: Topic, intro: str, summary: str, history: list[SessionMe
     if not compact:
         now = (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz))
         parts.append(f"Сейчас: {now:%Y-%m-%d %H:%M}, {WEEKDAYS[now.weekday()]} (часовой пояс {tz}).")
-    if recent_files:
-        parts.append("Вложения из недавних сообщений этой темы, доступные сейчас (не новые сообщения):\n"
-                     + json.dumps(recent_files, ensure_ascii=False))
+    shelf = "" if compact else filestore.listing(topic, tz)
+    if shelf:
+        parts.append(f"Файлы темы — присланные тебе и отправленные тобой, хранятся "
+                     f"{filestore.days_label(filestore.retention_days())} с последнего упоминания "
+                     "(не новые сообщения):\n" + shelf)
     if media_notices:
         parts.append("Замечания бота о загрузке вложений:\n" + "\n".join(dict.fromkeys(media_notices)))
     if len(inputs) == 1 and not inputs[0].forwarded_from and not inputs[0].from_agent:

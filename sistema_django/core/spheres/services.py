@@ -84,6 +84,8 @@ async def add_guest(chat_id: int, user_id: int, name: str) -> Sphere | None:
         if source.exists():
             if target.exists():
                 raise FileExistsError(f"{target} уже существует")
+            # Файлы прежних разговоров владельца гостю не переходят (память агентов — переходит).
+            await asyncio.to_thread(files.drop_topic_files, source)
             await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
             await asyncio.to_thread(source.rename, target)
     if user_id not in sphere.guest_user_ids:
@@ -194,6 +196,8 @@ async def delete_topic(topic: Topic) -> Path | None:
     Вместе с темой удаляются её история разговора и запуски; учёт расхода остаётся.
     """
     archived = None
+    if topic.slug:
+        await asyncio.to_thread(files.drop_topic_files, topic.agent_dir())
     if topic.slug and not topic.is_general:
         archived = await asyncio.to_thread(files.archive, topic.agent_dir())
     await topic.adelete()

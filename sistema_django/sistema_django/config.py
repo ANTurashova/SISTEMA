@@ -109,6 +109,12 @@ class CompactCfg(BaseModel):
     trigger_tokens: int = Field(default=10000, ge=1000)
 
 
+class FilesCfg(BaseModel):
+    """Файлы тем (присланные агенту и отправленные им): срок с последнего упоминания и лимит на агента."""
+    retention_days: int = Field(default=7, ge=1, le=365)
+    max_mb: int = Field(default=5120, ge=10)
+
+
 class CalendarCfg(BaseModel):
     topic: str = Field(default="manager/kalendar", pattern=r"^[a-z0-9_-]+/[a-z0-9_-]+$")
 
@@ -129,6 +135,7 @@ class Settings(BaseModel):
     codex: CodexCfg = CodexCfg()
     models: ModelsCfg = ModelsCfg()
     compact: CompactCfg = CompactCfg()
+    files: FilesCfg = FilesCfg()
     integrations: IntegrationsCfg = IntegrationsCfg()
 
     def is_owner(self, user_id: int | None) -> bool:

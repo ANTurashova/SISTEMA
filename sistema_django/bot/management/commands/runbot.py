@@ -105,6 +105,7 @@ class Command(BaseCommand):
                         packs=TelegramPacks(bot))
         dp = build_dispatcher(settings, runner)
         interrupted = await runner.recover_interrupted()
+        runner.spawn(runner.sweep_files_forever())
         await bot.set_my_commands(
             [BotCommand(command=c, description=d) for c, d in texts.COMMANDS],
             scope=BotCommandScopeAllGroupChats())

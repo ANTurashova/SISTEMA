@@ -216,7 +216,7 @@ def link_tools(runner: Runner, caller: Topic, run: TaskRun, hop: int) -> list[To
             sent = await runner.telegram.send_files(caller, data, caption)
         if sent is None:
             raise ToolError("Не получилось отправить в Telegram: " + ("файл." if len(data) == 1 else "файлы."))
-        runner.sent_files.add(run.id)
+        await runner.sent(run, caller, data)
         return f"Файл {names} отправлен в тему." if len(files) == 1 else f"Файлы отправлены в тему: {names}."
 
     tools = [

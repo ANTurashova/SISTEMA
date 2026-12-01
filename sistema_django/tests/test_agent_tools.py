@@ -63,10 +63,12 @@ async def test_agent_asks_neighbour_through_mcp(data_dir, settings_obj, sender):
             await call_tool(req, "send_file", {"path": "photo.jpg"})
             inbox = req.read_dirs[-1]
             photo = inbox / "1.jpg"
-            assert f"файл {photo}]" in req.prompt and photo.read_bytes() == b"LILY"
+            kept_photo = next((req.workdir / ".files").glob("фото *.jpg"))
+            assert f"файл agents/beta/.files/{kept_photo.name}]" in req.prompt and photo.read_bytes() == b"LILY"
             shutil.copy(photo, req.workdir / "alpha.jpg")
             doc = inbox / "2" / "Отчёт.docx"
-            assert f"[Файл «Отчёт.docx» (1 КБ), путь {doc}]" in req.prompt and doc.read_bytes() == b"DOCX-IN"
+            assert "[Файл «Отчёт.docx» (1 КБ), путь agents/beta/.files/Отчёт.docx]" in req.prompt
+            assert doc.read_bytes() == b"DOCX-IN"
             outbox = req.extra_dirs[-1]
             assert req.prompt.endswith(f"Временная папка для файлов этого ответа: {outbox}")
             assert str(outbox) not in req.system_prompt and "Сейчас:" not in req.system_prompt
@@ -99,6 +101,14 @@ async def test_agent_asks_neighbour_through_mcp(data_dir, settings_obj, sender):
                                              ("photo.jpg", b"JPG"), ("report.docx", b"DOCX")]
     assert not any(d.exists() for d in seen["dirs"]) and not (beta.agent_dir() / "report.docx").exists()
     assert (beta.agent_dir() / "alpha.jpg").read_bytes() == b"LILY"
+    kept = beta.agent_dir() / ".files"
+    assert (kept / "Отчёт.docx").read_bytes() == b"DOCX-IN" and (kept / "report.docx").read_bytes() == b"DOCX"
+    assert (kept / "agent (2).md").read_bytes() == (gamma.agent_dir() / "agent.md").read_bytes()
+    reply = await SessionMessage.objects.filter(session__topic=beta, role="assistant").alast()
+    assert reply.text.endswith("[Отправлено файлами: agents/beta/.files/agent.md, agents/beta/.files/agent (2).md, "
+                               "agents/beta/.files/photo.jpg, agents/beta/.files/report.docx]")
+    question = await SessionMessage.objects.filter(session__topic=beta, role="user").afirst()
+    assert question.text.startswith(f"[Фото, agents/beta/.files/{next(kept.glob('фото *.jpg')).name}]")
     assert seen["req"].mcp_tools == ["send_file", "agents", "ask", "send"] and seen["req"].image_generation
     assert "ask(agent, question)" in seen["req"].system_prompt
     asked = await TaskRun.objects.aget(kind=TaskRun.Kind.ASK)
