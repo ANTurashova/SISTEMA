@@ -9,6 +9,8 @@ x-app: &app
   build: .
   image: sistema-app
   init: true
+  ulimits:
+    core: 0                            # дампы памяти при падении не нужны (и команды модели не могут это изменить)
   user: "${SISTEMA_UID:?нет в SISTEMA/.env}:${SISTEMA_GID:?нет в SISTEMA/.env}"
   environment:
     SISTEMA_DATA_DIR: /data            # вся sistema_data проброшена сюда
@@ -28,6 +30,8 @@ services:
   postgres:
     image: postgres:16
     container_name: sistema-postgres
+    ulimits:
+      core: 0
     user: "${SISTEMA_UID:?}:${SISTEMA_GID:?}"   # файлы базы принадлежат пользователю, от которого запущен compose
     env_file: ${SISTEMA_DATA_DIR}/.env          # отсюда берётся POSTGRES_PASSWORD
     environment:
@@ -80,6 +84,8 @@ services:
     image: sistema-app
     container_name: sistema-integrations
     init: true
+    ulimits:
+      core: 0                                    # дамп памяти содержал бы ключи сервисов
     user: "${SISTEMA_UID:?}:${SISTEMA_GID:?}"
     command: ["python", "-m", "gcal_service.server"]
     env_file:
