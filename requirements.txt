@@ -10,6 +10,8 @@ whitenoise>=6.9,<7
 google-auth>=2.30,<3   # Google Календарь (контейнер integrations)
 requests>=2.32,<3
 pillow>=11              # листы превью премиум-смайлов (bot/emoji/describe.py); агентам тоже доступен
+faster-whisper>=1.2,<2  # расшифровка голосовых на этом компьютере (bot/speech.py)
+av>=14,<17              # для faster-whisper 1.2: в av 17+ нет параметра metadata_errors, чтение звука падает
 
 # тесты
 pytest

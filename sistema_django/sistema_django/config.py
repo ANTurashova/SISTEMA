@@ -130,6 +130,15 @@ class IntegrationsCfg(BaseModel):
     tracker: TrackerCfg = TrackerCfg()
 
 
+class SpeechCfg(BaseModel):
+    """Расшифровка голосовых на этом компьютере (faster-whisper), без внешних сервисов."""
+    enabled: bool = True
+    model: str = "large-v3-turbo"
+    device: Literal["cpu", "cuda", "auto"] = "cpu"
+    compute_type: str = "int8"
+    cpu_threads: int = Field(default=4, ge=1, le=64)
+
+
 class Settings(BaseModel):
     owner: OwnerCfg
     codex: CodexCfg = CodexCfg()
@@ -137,6 +146,7 @@ class Settings(BaseModel):
     compact: CompactCfg = CompactCfg()
     files: FilesCfg = FilesCfg()
     integrations: IntegrationsCfg = IntegrationsCfg()
+    speech: SpeechCfg = SpeechCfg()
 
     def is_owner(self, user_id: int | None) -> bool:
         return user_id is not None and user_id in self.owner.telegram_user_ids

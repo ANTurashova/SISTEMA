@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import importlib.util
 import json
 import logging
 import os
@@ -20,6 +21,7 @@ from bot.mcp_server import McpServer
 from bot.media import TelegramMedia
 from bot.runner import Runner
 from bot.sender import TelegramSender
+from bot.speech import Transcriber
 from bot.integrations.client import IntegrationsClient
 from bot.llm import catalog, codex
 from bot.llm.claude import ClaudeAdapter
@@ -60,6 +62,16 @@ def _protect_memory() -> None:
             raise OSError(ctypes.get_errno(), "prctl")
     except Exception as exc:
         logging.getLogger("sistema.bot").warning("PR_SET_DUMPABLE не установлен: %s", exc)
+
+
+def _speech(settings) -> Transcriber | None:
+    """Расшифровка голосовых: выключена в settings.yaml или нет faster-whisper — голосовые не принимаются."""
+    if not settings.speech.enabled:
+        return None
+    if importlib.util.find_spec("faster_whisper") is None:
+        logging.getLogger("sistema.bot").warning("faster-whisper не установлен: голосовые не расшифровываются")
+        return None
+    return Transcriber(settings.speech, paths.whisper_dir())
 
 
 class Command(BaseCommand):
@@ -103,9 +115,12 @@ class Command(BaseCommand):
         runner = Runner(TelegramSender(bot), adapter, settings, media=TelegramMedia(bot),
                         extra_adapters=extra, tool_server=tool_server, integrations=integrations,
                         packs=TelegramPacks(bot))
-        dp = build_dispatcher(settings, runner)
+        speech = _speech(settings)
+        dp = build_dispatcher(settings, runner, speech)
         interrupted = await runner.recover_interrupted()
         runner.spawn(runner.sweep_files_forever())
+        if speech is not None:
+            runner.spawn(speech.preload())
         await bot.set_my_commands(
             [BotCommand(command=c, description=d) for c, d in texts.COMMANDS],
             scope=BotCommandScopeAllGroupChats())

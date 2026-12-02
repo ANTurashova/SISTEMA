@@ -154,6 +154,14 @@ def markdown_to_html(text: str) -> str:
     return _render(_prepare_quotes(body)).strip() + (MEMORY_SUFFIX if body != text else "")
 
 
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]{}()<>#+\-.!|~=&])")
+
+
+def quote_markdown(text: str) -> str:
+    """Текст целиком в цитате (Markdown для markdown_to_html); символы разметки внутри — как есть."""
+    return "\n".join("> " + _MD_SPECIAL.sub(r"\\\1", line) for line in text.split("\n"))
+
+
 _INLINE = {"bold": ("**", "**"), "italic": ("*", "*"), "underline": ("__", "__"),
            "strikethrough": ("~~", "~~"), "spoiler": ("||", "||"), "code": ("`", "`")}
 _QUOTE_OPEN = {"blockquote": "\x00Q", "expandable_blockquote": "\x00X"}
@@ -248,7 +256,7 @@ FENCE_RESERVE = 40
 
 
 def split_message(text: str, limit: int = TG_LIMIT) -> list[str]:
-    """Режет по абзацам, затем по строкам, затем жёстко — части не длиннее limit.
+    """Режет по абзацам, затем по строкам, затем по словам, затем жёстко — части не длиннее limit.
     Блок кода, разрезанный границей, закрывается в конце части и открывается снова в следующей."""
     text = text.strip()
     if len(text) <= limit:
@@ -283,6 +291,8 @@ def _split(text: str, limit: int) -> list[str]:
         current = ""
         while len(block) > limit:
             cut = block.rfind("\n", 0, limit)
+            if cut <= limit // 2:
+                cut = block.rfind(" ", 0, limit)
             cut = cut if cut > limit // 2 else limit
             parts.append(block[:cut].strip())
             block = block[cut:]

@@ -43,6 +43,13 @@ files:                             # файлы тем: присланные а�
   retention_days: 7                # сколько дней хранить с последнего упоминания файла
   max_mb: 5120                     # лимит на агента: сверх него удаляются самые давние
 
+speech:                            # расшифровка голосовых на этом компьютере (faster-whisper), русский и английский
+  enabled: true
+  model: large-v3-turbo            # скачивается один раз в <SISTEMA_DATA_DIR>/whisper (~1,6 ГБ)
+  device: cpu                      # cpu | cuda (видеокарта: нужен nvidia-container-toolkit и GPU в docker-compose)
+  compute_type: int8               # для cuda — float16 или int8_float16
+  cpu_threads: 4                   # больше — не быстрее: 4 физических ядра
+
 integrations:
   url: http://integrations:8780
   calendar:

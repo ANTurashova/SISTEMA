@@ -70,6 +70,11 @@ def claude_dir() -> Path:
     return Path(raw) if raw else data_dir() / "claude"
 
 
+def whisper_dir() -> Path:
+    """Модель расшифровки голосовых (скачивается один раз, ~1,6 ГБ)."""
+    return data_dir() / "whisper"
+
+
 def tmp_dir() -> Path:
     return data_dir() / "tmp"
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,14 +14,18 @@ from aiogram.types import (Message, MessageOriginChannel, MessageOriginChat, Mes
 
 from core.spheres import services
 from core.spheres.models import Topic
+from sistema_django import paths
 from sistema_django.config import Settings
 
-from .. import emoji, texts
-from ..formatting import entities_to_markdown
+from .. import emoji, progress, texts
+from ..formatting import entities_to_markdown, quote_markdown, split_message
 from ..incoming import Incoming
-from ..media import IMAGE_DOCUMENT_TYPES, MAX_FILE_BYTES, Attachment
+from ..media import IMAGE_DOCUMENT_TYPES, MAX_FILE_BYTES, Attachment, MediaTooLarge, TelegramMedia
 from ..runner import Runner
+from ..speech import Transcriber
 from .chats import late_registration
+
+log = logging.getLogger(__name__)
 
 MESSAGE_WAIT_SEC = 0.3
 ALBUM_WAIT_SEC = 1.0
@@ -175,8 +180,42 @@ def _text(message: Message, attachment: Attachment | None) -> str:
     return entities_to_markdown(message.caption or "", message.caption_entities) if attachment else ""
 
 
+async def transcribe_voice(message: Message, bot: Bot, runner: Runner, topic: Topic,
+                           speech: Transcriber | None) -> str:
+    """Голосовое → текст. Расшифровка сразу показывается в теме — цитатой.
+    Пустая строка — голосовое дальше не передаётся (о причине уже сказано)."""
+    if speech is None:
+        await runner.telegram.send(topic, texts.VOICE_UNSUPPORTED)
+        return ""
+    voice = message.voice
+    target = paths.tmp_dir() / "voice" / f"{message.chat.id}_{message.message_id}.ogg"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    status = progress.Progress()
+    status.add(texts.VOICE_TRANSCRIBING)
+    try:
+        async with progress.shown(runner.telegram, topic, status):
+            await TelegramMedia(bot).download(Attachment(voice.file_id, voice.file_size, ".ogg", "voice.ogg"),
+                                              target)
+            text = await speech.transcribe(target)
+    except MediaTooLarge:
+        await runner.telegram.send(topic, texts.MEDIA_TOO_LARGE)
+        return ""
+    except Exception:
+        log.exception("voice transcription failed")
+        await runner.telegram.send(topic, texts.VOICE_FAILED)
+        return ""
+    finally:
+        target.unlink(missing_ok=True)
+    if not text:
+        await runner.telegram.send(topic, texts.VOICE_EMPTY)
+        return ""
+    for part in split_message(text):
+        await runner.telegram.send(topic, quote_markdown(part), markdown=True)
+    return text
+
+
 async def on_message(message: Message, bot: Bot, runner: Runner, settings: Settings,
-                     groups: MessageGroups) -> None:
+                     groups: MessageGroups, speech: Transcriber | None = None) -> None:
     if message.from_user is None:
         return
     topic = await services.find_topic(message.chat.id, message.message_thread_id)
@@ -185,9 +224,11 @@ async def on_message(message: Message, bot: Bot, runner: Runner, settings: Setti
         if topic is None:
             return
     attachment = attachment_of(message)
+    voice_text = ""
     if attachment is None and message.voice:
-        await message.reply(texts.VOICE_UNSUPPORTED)
-        return
+        voice_text = await transcribe_voice(message, bot, runner, topic, speech)
+        if not voice_text:
+            return
     if attachment is None and (message.video or message.video_note or message.audio or message.animation):
         await message.reply(texts.MEDIA_UNSUPPORTED)
         return
@@ -195,6 +236,9 @@ async def on_message(message: Message, bot: Bot, runner: Runner, settings: Setti
         await message.reply(texts.MEDIA_TOO_LARGE)
         return
     text = _text(message, attachment)
+    if voice_text:
+        caption = entities_to_markdown(message.caption or "", message.caption_entities)
+        text = "\n".join(filter(None, [texts.VOICE_FOR_AGENT.format(text=voice_text), caption]))
     reply_note, replied = reply_context(message, settings)
     media_group_id = message.media_group_id if attachment else None
     if replied is not None and attachment is None:
