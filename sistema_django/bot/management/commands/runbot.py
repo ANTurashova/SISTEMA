@@ -119,8 +119,6 @@ class Command(BaseCommand):
         dp = build_dispatcher(settings, runner, speech)
         interrupted = await runner.recover_interrupted()
         runner.spawn(runner.sweep_files_forever())
-        if speech is not None:
-            runner.spawn(speech.preload())
         await bot.set_my_commands(
             [BotCommand(command=c, description=d) for c, d in texts.COMMANDS],
             scope=BotCommandScopeAllGroupChats())

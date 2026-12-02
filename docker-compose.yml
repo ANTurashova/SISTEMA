@@ -76,6 +76,15 @@ services:
     security_opt:
       - seccomp=unconfined
       - apparmor=unconfined
+    # Видеокарта NVIDIA — для расшифровки голосовых (speech.device: cuda в settings.yaml).
+    # Нужен nvidia-container-toolkit на компьютере; модель занимает видеопамять только на время расшифровки.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 
   # Ключи Google Календаря и Яндекс Трекера — только здесь, в sistema_secrets, а не в /data бота:
   # модели работают в контейнере бота и не могут их прочитать. Бот ходит сюда по INTEGRATIONS_TOKEN.

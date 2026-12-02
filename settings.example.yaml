@@ -44,10 +44,10 @@ files:                             # файлы тем: присланные а�
   max_mb: 5120                     # лимит на агента: сверх него удаляются самые давние
 
 speech:                            # расшифровка голосовых на этом компьютере (faster-whisper), русский и английский
-  enabled: true
+  enabled: true                    # модель загружается только на время расшифровки (отдельный процесс)
   model: large-v3-turbo            # скачивается один раз в <SISTEMA_DATA_DIR>/whisper (~1,6 ГБ)
-  device: cpu                      # cpu | cuda (видеокарта: нужен nvidia-container-toolkit и GPU в docker-compose)
-  compute_type: int8               # для cuda — float16 или int8_float16
+  device: cpu                      # cpu | cuda — видеокарта (нужен nvidia-container-toolkit); не сработала — процессор
+  compute_type: int8               # int8 подходит и для процессора, и для старых видеокарт (GTX 10xx)
   cpu_threads: 4                   # больше — не быстрее: 4 физических ядра
 
 integrations:

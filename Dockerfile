@@ -41,6 +41,11 @@ RUN ln -s /opt/codex/bin/codex /usr/local/bin/codex
 COPY --from=claude /opt/claude /opt/claude
 RUN ln -s /opt/claude/claude /usr/local/bin/claude
 
+# Библиотеки CUDA 12 для расшифровки голосовых на видеокарте (faster-whisper → CTranslate2).
+# Нужны только процессу расшифровки: путь к ним он получает сам (bot/speech.py), в общий
+# LD_LIBRARY_PATH они не добавляются. Без видеокарты расшифровка идёт на процессоре.
+RUN pip install --retries 10 --timeout 60 "nvidia-cublas-cu12>=12.4,<13" "nvidia-cudnn-cu12>=9,<10"
+
 COPY requirements.txt requirements-agents.txt /app/
 RUN pip install --retries 10 --timeout 60 -r /app/requirements.txt -r /app/requirements-agents.txt
 

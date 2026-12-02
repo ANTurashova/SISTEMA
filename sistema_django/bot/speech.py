@@ -1,70 +1,66 @@
 """Расшифровка голосовых на этом компьютере: faster-whisper (по умолчанию Whisper large-v3-turbo).
 
-Языки — русский и английский, в том числе вперемешку в одном голосовом. Язык выбираем сами из двух:
-автоопределение Whisper иногда выбирает похожий третий язык, а с русской подсказкой — переводит
-английскую речь на русский. Подсказка (initial_prompt) нужна, чтобы английские слова в русской речи
-оставались латиницей («deploy», а не «деплой»).
+Каждое голосовое — в отдельном процессе (bot/speech_worker.py): модель загружается только на время
+расшифровки, в остальное время не занимает ни память, ни видеопамять. Голосовые идут по одному.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-import threading
+import os
+import sys
+import sysconfig
 from pathlib import Path
 
+from core.process_env import clean_env
+from sistema_django import paths
 from sistema_django.config import SpeechCfg
 
 log = logging.getLogger(__name__)
 
-LANGUAGES = ("ru", "en")
-PROMPTS = {"ru": "Привет! Обсудим deploy, pull request и встречу в Zoom.", "en": None}
-SAMPLE_RATE = 16000
-MIN_SECONDS = 0.3
+TIMEOUT_SEC = 600
+ERROR_TAIL = 2000
+
+
+class TranscriptionError(Exception):
+    pass
+
+
+def worker_env() -> dict[str, str]:
+    """Окружение процесса расшифровки: без секретов бота, с библиотеками CUDA из pip-пакетов nvidia-*."""
+    env = clean_env()
+    cuda = [str(d) for d in sorted(Path(sysconfig.get_paths()["purelib"]).glob("nvidia/*/lib"))]
+    if cuda:
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [*cuda, env.get("LD_LIBRARY_PATH")]))
+    return env
 
 
 class Transcriber:
-    """Одна модель на процесс; голосовые расшифровываются по одному (модель занимает все свои потоки)."""
-
     def __init__(self, cfg: SpeechCfg, model_dir: Path) -> None:
         self.cfg = cfg
         self.model_dir = model_dir
-        self._model = None
-        self._load_lock = threading.Lock()
         self._busy = asyncio.Lock()
-
-    def _load(self):
-        with self._load_lock:
-            if self._model is None:
-                from faster_whisper import WhisperModel
-                kwargs = dict(device=self.cfg.device, compute_type=self.cfg.compute_type,
-                              cpu_threads=self.cfg.cpu_threads, download_root=str(self.model_dir))
-                try:
-                    self._model = WhisperModel(self.cfg.model, local_files_only=True, **kwargs)
-                except Exception:
-                    log.info("speech model %s not found locally, downloading", self.cfg.model)
-                    self._model = WhisperModel(self.cfg.model, **kwargs)
-                log.info("speech model %s loaded", self.cfg.model)
-            return self._model
-
-    async def preload(self) -> None:
-        """Загрузить модель заранее (при запуске бота), чтобы первое голосовое не ждало загрузки."""
-        try:
-            await asyncio.to_thread(self._load)
-        except Exception:
-            log.exception("speech model %s failed to load", self.cfg.model)
 
     async def transcribe(self, path: Path) -> str:
         async with self._busy:
-            return await asyncio.to_thread(self._transcribe, path)
-
-    def _transcribe(self, path: Path) -> str:
-        from faster_whisper.audio import decode_audio
-        model = self._load()
-        audio = decode_audio(str(path), sampling_rate=SAMPLE_RATE)
-        if len(audio) < MIN_SECONDS * SAMPLE_RATE:
-            return ""
-        _, _, probs = model.detect_language(audio, vad_filter=True)
-        language = max((p, lang) for lang, p in probs if lang in LANGUAGES)[1]
-        segments, _ = model.transcribe(audio, language=language, beam_size=5, vad_filter=True,
-                                       initial_prompt=PROMPTS[language])
-        return " ".join(s.text.strip() for s in segments).strip()
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "bot.speech_worker", str(path), self.cfg.model_dump_json(),
+                str(self.model_dir), cwd=paths.DJANGO_DIR, env=worker_env(),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            try:
+                async with asyncio.timeout(TIMEOUT_SEC):
+                    out, err = await proc.communicate()
+            except BaseException:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
+                raise
+        stderr = err.decode(errors="replace").strip()[-ERROR_TAIL:]
+        if proc.returncode != 0:
+            raise TranscriptionError(f"speech worker exited with {proc.returncode}: {stderr}")
+        if stderr:
+            log.warning("speech worker: %s", stderr)
+        result = json.loads(out.decode().strip().splitlines()[-1])
+        log.info("voice transcribed on %s in %ss", result["device"] or "-", result["seconds"])
+        return result["text"]
